@@ -84,13 +84,13 @@ versionar). Hecho hasta ahora:
   se reporta aparte.
 - `nucleo_cero/__main__.py` — CLI: `python -m nucleo_cero pesos|mejorar|benchmark`.
   Usa `CONFIG_SUELTA` de la Celda 3 (`usar_esrgan=False`, `fondo_clasico=True`).
-- `nucleo_cero/api.py` — FastAPI v1 **síncrona**: `POST /api/v1/procesar`
+- `nucleo_cero/api.py` — FastAPI (v1 síncrona + web app, ver sección «Web app local»): `POST /api/v1/procesar`
   (campo `foto`, `esrgan` opcional), `GET /api/v1/estado/{id}`,
   `/resultado/{id}`, `/metricas`. Arranque:
-  `.venv/bin/uvicorn nucleo_cero.api:app --port 8000`.
+  `.venv/bin/uvicorn nucleo_cero.api:app --port 8010`.
   Trabajos en memoria (se pierden al reiniciar), un candado serializa el
-  motor, límite 25 MB, solo jpg/jpeg/png/webp, nombre en disco = `job_id`
-  (nunca el del cliente). Sin cola ni autenticación todavía.
+  motor, límite 25 MB, nombre en disco = id propio (nunca el del cliente).
+  Sin autenticación todavía.
 - Entorno: `.venv/` (Python 3.12) con `requirements.txt`. `weights/`, `.venv/`
   y `data/` están en `.gitignore`.
 
@@ -101,12 +101,64 @@ vía API la primera petición tardó 4.1 s. **No medido:** fotos reales variadas
 `usar_esrgan=True` en MPS, peticiones concurrentes, calidad visual de la salida
 frente a Colab (solo se comprobó que corre y el reporte de identidad).
 
-**SIGUIENTE PASO al retomar:** interfaz web simple — una página HTML servida por
-la misma API (sin React), para subir una foto, ver antes/después y descargar el
-resultado. Validar el flujo antes de invertir en más frontend.
+## Web app local (añadida 2026-10-25, spec en `~/Desktop/uxabilidad.md`)
 
-Después: cola de trabajos + autenticación, `Dockerfile` (en Linux sin `mps` el pipeline cae a
-CPU, ~2 min/foto: condiciona el hosting).
+HTML/CSS/JS sin dependencias en `nucleo_cero/static/` (`index.html`, `app.css`,
+`app.js`), servida por la propia API en `/`. Tres pantallas por hash
+(`#/` Cargar · `#/mejorar` · `#/exportar`), tema oscuro con los tokens del
+documento. **Arranque:** `.venv/bin/uvicorn nucleo_cero.api:app --port 8010`
+(el 8000 lo ocupa otro proceso de Erick).
+
+API de la web app (además de la v1 síncrona, que se conserva): `POST /api/v1/fotos`
+(varias; errores por archivo sin bloquear), `GET/DELETE /fotos/{id}`,
+`/fotos/{id}/{miniatura,original,antes,despues}`, `POST /fotos/{id}/mejorar`
+(ajustes → `job_id`, cola de UN trabajador), `GET/DELETE /jobs/{id}` (estado,
+cancelar), `POST /fotos/{id}/exportar` (JPG/PNG/WebP con peso real), `POST /exportar-zip`,
+`GET /config`. Fotos en `data/fotos/{id}/` (nombre en disco = id, nunca el del
+cliente; solo se sirven nombres de export generados por el servidor). HEIC vía
+`pillow-heif` (en `requirements.txt`).
+
+Traducción UI → motor (`NIVELES`/`params_motor` en `api.py`): Sutil/Equilibrado/
+Intenso = `mezcla` .3/.5/.7 · umbral .85/.80/.75 · iteraciones RL 8/20/30.
+**Solo Equilibrado está medido/elegido**; Sutil e Intenso son la propuesta del
+documento SIN calibrar. Apariencia → `reduccion_ruido='auto'`; Estructura → RL;
+Iluminación → CLAHE (experimental, sin medir); Proteger identidad apagado →
+`umbral_identidad=0` (restaura sin verificar, con aviso en la UI).
+
+**Desviaciones deliberadas del documento de UX:**
+- **Pixelado va APAGADO por defecto** (el documento lo pone activo): Real-ESRGAN
+  posteriza el fondo de fotos de WhatsApp (invariante medido arriba). La UI avisa
+  si se activa.
+- **Sin vista previa rápida en vivo**: una aproximación del lado del cliente no se
+  parecería al resultado real y engañaría; solo «Aplicar mejora» genera y verifica.
+  Pendiente: miniatura procesada en servidor con debounce.
+- **Sin foto de ejemplo en Cargar** (sería una afirmación inventada); en su lugar,
+  tarjeta que explica la verificación de caras.
+- Ancho de proceso: 1024 si la foto ≤1024; si no ×2 con tope 2400 (`ancho_proceso`).
+  Las fotos de cámara de 8 MP ya no salen a 32 MP.
+- Progreso por foto = barra indeterminada + segundos transcurridos (el motor no
+  emite progreso real). Cancelar descarta el resultado; si ya está en marcha no
+  interrumpe el motor.
+- La estimación de peso de la especificación se queda corta: foto de 2400×3200
+  JPG web estimó ≈656 KB y pesó 834 KB (+27 %); WebP estimó 327 KB y pesó 399 KB.
+  Se sustituye por el peso real al generar.
+
+**Probado en Chrome real (2026-10-25):** subir 2 fotos, cola y sondeo, aplicar,
+deslizador con ratón y teclado (flechas), zoom 2×/4× con la perilla a 44 px,
+cajas de caras con puntaje, «desactualizado» al cambiar ajustes, exportar
+JPG/PNG/WebP con pesos reales, ZIP, diseño apilado con el ancho mínimo de ventana
+que permite Chrome (~500 px; 390 px exactos NO probados), objetivos táctiles ≥44 px.
+**No probado:** HEIC real, Real-ESRGAN desde la UI, error de procesado en vivo,
+archivos grandes (25 MB), lector de pantalla, recorrido completo solo con teclado.
+Un caso sin reproducir: una vez el ancho de exportación apareció en 2048 sin que
+nadie lo eligiera; repetida la misma secuencia dos veces no volvió a pasar.
+
+**Siguiente (Erick priorizó el algoritmo sobre la UX):** LPIPS sobre el recorte de
+cada cara; filtrar maniquíes; calibrar Sutil/Intenso con fotos reales;
+validar RL en más fotos (bordes de alto contraste vistos en 1 foto);
+después cola persistente + autenticación, `Dockerfile` (en Linux sin `mps` el
+pipeline cae a CPU, ~2 min/foto: condiciona el hosting) y política de retención
+de fotos (hoy se quedan en `data/` sin límite).
 
 ## Invariantes verificados (no re-descubrir)
 
@@ -162,12 +214,91 @@ CPU, ~2 min/foto: condiciona el hosting).
 - Sin GPU el pipeline corre en CPU (~2 min/foto). Con GPU T4 de Colab
   (gratuita) debería bajar a segundos.
 - **Lectura honesta de resultados** (medida, no asumida): en fidelidad de
-  píxeles (PSNR) la bicúbica + enfoque sigue ganando siempre — la IA limpia
-  ruido y artefactos, se ve mejor, pero no es más exacta. En caras grandes
-  (>~100px) el pipeline conserva identidad igual o mejor que Photoshop y se
-  ve más limpio. En caras pequeñas la IA cambia más la identidad: por eso
-  existen `cara_minima` y `umbral_identidad`. Ver `upscale.md` para la
-  tabla completa.
+  píxeles (PSNR) la bicúbica + enfoque sigue ganando casi siempre — la IA limpia
+  ruido y artefactos, se ve mejor, pero no es más exacta. En caras pequeñas la
+  IA cambia más la identidad: por eso existen `cara_minima` y
+  `umbral_identidad`. Ver `upscale.md` para la tabla completa.
+  **Corrección 2026-10-25** (la versión anterior decía que en caras grandes
+  la identidad era "igual o mejor que Photoshop"; no se sostiene, ver abajo).
+- **Prueba medida con referencia (2026-10-25)**: 2 fotos de cámara
+  2448×3264 (3 caras, 92-290 px tras degradar), degradadas ×1/2 y recuperadas
+  al tamaño original, config suelta. Muestra pequeña: indicios, no conclusión.
+  - Con `mezcla=0.5`: la bicúbica gana en PSNR (4/4) e identidad (4/4);
+    nucleo-cero queda 0.01-0.03 por debajo en identidad (0.945-0.963 frente a
+    0.963-0.987), siempre muy sobre el umbral 0.80. Solo gana en SSIM con q35.
+  - **`mezcla` baja recupera identidad**: con 0.15 la identidad queda a ≤0.004
+    de la bicúbica en q35 (0.968/0.970 y 0.967/0.971) y el PSNR iguala o supera
+    (38.03 = 38.03; 34.45 > 34.38). Con 0.3 es intermedio. 0.5 es lo más
+    alejado. **Decisión de Erick (2026-10-25): se queda `mezcla=0.5`**: a ojo,
+    sobre la foto real de WhatsApp (cara de 171 px), 0.5 se ve mejor que 0.3 y
+    0.15 aunque midan menos identidad. No volver a proponer bajarla sin datos
+    nuevos; la identidad con 0.5 sigue muy sobre el umbral (0.969 vs 0.80).
+  - **El fondo clásico solo ayuda con compresión fuerte**: con q35 iguala o
+    supera a la bicúbica, con q70 pierde ~0.9 dB / 0.4 dB aunque no se
+    restauren caras (`restaurar_caras=False`: 39.09 vs 39.99 y 35.37 vs 35.80).
+    Su NL-means h=3 quita detalle real cuando hay poco que limpiar.
+  - **Arreglado 2026-10-25 en `nucleo_cero/motor.py`** (NO en el notebook ni
+    `upscale.md`, que siguen con h=3 fijo): `mejorar_foto(reduccion_ruido='auto')`
+    estima la calidad JPEG con `calidad_jpeg()` (tabla de cuantización; verificada
+    exacta de q20 a q95; PNG/WebP → None → h=3) y elige h con `ruido_auto()`:
+    h=3 si q<45, 2 si q<65, 0 si no. Un número fuerza el valor.
+    Medido contra h=3 fijo (PSNR, nucleo-cero, 2 fotos): q70 +0.8/+0.3 dB,
+    q85 +1.7/+0.7 dB, q35 idéntico. Con q85 la foto 1 iguala a la bicúbica
+    (SSIM 0.9498 vs 0.9496) pero la foto 2 sigue 1.2 dB abajo.
+  - **Ablación 2026-10-25 (q70/q85, 2 fotos, h=0)**: el hueco de la foto 2 NO
+    es del fondo: pipeline sin caras 36.62 vs 36.72 de la base (−0.1 dB) y con
+    caras 35.52 → **la restauración de caras cuesta ~1.1 dB** (foto 1: ~0.2 dB).
+    Es el precio esperado de GFPGAN (más nítido, no más exacto), no un bug.
+    Del fondo: la bicúbica *sola* supera a `base_photoshop` (enfoque 0.6) en PSNR
+    por 0.2-0.5 dB; el mejor nº de iteraciones RL depende de la foto (RL1 gana
+    en la foto 1, RL5 en la foto 2 más borrosa). Todo el fondo queda dentro de
+    ±0.5 dB: **PSNR no sirve para seguir afinando el fondo**; hace falta una
+    métrica perceptual. No tocar iteraciones/unsharp por PSNR.
+  - **LPIPS listo (2026-10-25)**: `nucleo_cero/perceptual.py` (`lpips_entre(ref, img)`,
+    AlexNet, ~230 MB de pesos en la caché de torch la 1.ª vez; `lpips` en
+    `requirements.txt`). `prueba_con_referencia` ya imprime la columna LPIPS↓
+    (más bajo = más parecido al original a la vista). Siempre contra referencia real.
+  - **LPIPS contradice a PSNR en el enfoque** (2 fotos, q70/q85, h=0):
+    bicúbica sola 0.27/0.23 · bicúbica+enfoque 0.6 **0.20/0.16** · nucleo-cero
+    0.23/0.20 (foto 1; la foto 2 sigue el mismo orden). El enfoque SÍ ayuda a
+    la vista aunque baje el PSNR, y el unsharp 0.3 del fondo clásico queda corto:
+    nucleo-cero pierde frente a la bicúbica+enfoque en las 4 pruebas.
+    Las caras casi no mueven LPIPS global (0.2278→0.2281; foto 2 +0.01) porque
+    ocupan poca área: **para juzgar caras hace falta LPIPS sobre el recorte de la
+    cara**, aún no implementado. Esto NO prueba que la restauración se vea peor
+    (Erick la prefiere a ojo con `mezcla=0.5`); solo que la métrica global no la ve.
+  - **Hallazgo clave (2026-10-25): el RL de skimage NO deconvoluciona con pocas
+    iteraciones.** `richardson_lucy` arranca de una imagen plana de 0.5, así que
+    con 1-5 iteraciones devuelve la foto *desenfocada* por el PSF, no
+    deconvolucionada. Eso explica por qué `deconvolucion_clasica` v2 "ganaba" en
+    PSNR (el desenfoque lo premia) y perdía en LPIPS. `iteraciones`/`sharpen_amount`
+    del barrido anterior eran, en la práctica, un botón de desenfoque.
+  - **RL propio inicializado desde la propia imagen** (**integrado en `motor.py` el
+    2026-10-25**: `_rl_desde_imagen`, `iteraciones=20`, `sharpen_amount=0` por defecto): LPIPS baja de forma sostenida con las iteraciones, mejor que
+    la base bicúbica+enfoque 0.6 y que la versión actual. Foto 1 q85: base 0.162,
+    actual 0.206, RL n=15 0.145, n=30 **0.137**; foto 2 q85: 0.385 / 0.447 / 0.349
+    / **0.307**. Coste: PSNR −0.7 a −1.4 dB y SSIM −0.01 a −0.02 frente a la base.
+    Mejor SIN unsharp extra (con unsharp 0.3 LPIPS empeora a n≥15). A escala real
+    (escudo y logo Hot Wheels, q85) RL30 se ve lo más cercano al original, sin
+    halos visibles. Bordes de alto contraste revisados después en 1 foto (postes y
+    barras negras sobre blanco/azul): limpios con RL20. Faltan más fotos.
+    RL propio = `est *= conv(y / conv(est, psf), psf)` en luminancia, pad reflect,
+    PSF gaussiana σ=1.2.
+  - **Las fotos reales de WhatsApp de Erick son q≈71 y q≈92**, no q35: el
+    benchmark q35 era más duro que la realidad. Medir en q70-q90.
+  - `prueba_con_referencia` re-guarda la degradada a q100, así que le pasa la
+    calidad simulada a `ruido_auto` (si no, el estimador leería q100).
+  - Lo que PSNR/SSIM/SFace **no miden**: nitidez y limpieza percibidas. En una
+    foto de WhatsApp real (1200×1600, cara de 171 px, sim 0.969) la cara
+    restaurada se ve claramente más nítida a escala real, con piel algo lisa.
+    Pendiente una métrica perceptual (p. ej. LPIPS).
+- **YuNet detecta maniquíes de RCP como caras** (puntaje 0.84-0.94), visto en
+  una foto de grupo de 32 detecciones con ≥4 maniquíes. Hoy no daña porque
+  miden <64 px y no se restauran; uno grande sí se restauraría y SFace no
+  tiene sentido sobre él.
+- **Fotos ya grandes se amplían ×2 sin ganar detalle**: una foto de cámara de
+  8-10 MP sale a 32-39 MP (PNG de 13-30 MB) y tarda 17-27 s en el M1, no
+  1.5 s. Los ~1.5 s/foto de arriba valen solo para ~1 MP (960×1280).
 - Sin Docker todavía. El pipeline corre en Colab o en local (`.venv/`, ver
   "Versión local y API"). El `.pytest_cache/` de la raíz es resto del proyecto
   clásico archivado en `old/`.

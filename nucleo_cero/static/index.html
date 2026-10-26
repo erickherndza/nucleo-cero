@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Núcleo Cero · Mejora de fotos sin inventar caras</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Sora:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<a class="saltar" href="#app">Saltar al contenido</a>
+<header class="top">
+  <a class="marca" href="#/" aria-label="Núcleo Cero, inicio">
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="11" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="4.5" fill="currentColor"/></svg>
+    <span>Núcleo Cero</span>
+  </a>
+  <span class="paso-movil" id="paso-movil"></span>
+  <nav class="stepper" aria-label="Pasos">
+    <a href="#/" data-ruta="cargar"><b>1</b> Cargar</a>
+    <a href="#/mejorar" data-ruta="mejorar"><b>2</b> Mejorar</a>
+    <a href="#/exportar" data-ruta="exportar"><b>3</b> Exportar</a>
+  </nav>
+</header>
+<main id="app" tabindex="-1"></main>
+<div id="aviso" role="status" aria-live="polite"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

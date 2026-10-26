@@ -9,6 +9,11 @@ import cv2
 import numpy as np
 import torch
 from PIL import Image, ImageOps
+try:
+    import pillow_heif
+    pillow_heif.register_heif_opener()   # abre .heic/.heif con Image.open
+except ImportError:
+    pass
 
 import spandrel
 import spandrel_extra_arches
@@ -64,6 +69,35 @@ def leer_imagen(ruta):
     return cv2.cvtColor(np.array(im), cv2.COLOR_RGB2BGR)
 
 
+_TABLA_LUMA_Q50 = np.array([
+    16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55,
+    14, 13, 16, 24, 40, 57, 69, 56, 14, 17, 22, 29, 51, 87, 80, 62,
+    18, 22, 37, 56, 68, 109, 103, 77, 24, 35, 55, 64, 81, 104, 113, 92,
+    49, 64, 78, 87, 103, 121, 120, 101, 72, 92, 95, 98, 112, 100, 103, 99], float)
+
+
+def calidad_jpeg(ruta):
+    """Calidad JPEG (1-100) estimada desde la tabla de cuantización de luminancia.
+    None si el archivo no es JPEG (PNG, WebP…): no hay tabla que leer."""
+    try:
+        tablas = Image.open(ruta).quantization
+    except (AttributeError, OSError):
+        return None
+    t = np.array(tablas[0], float)
+    if t.size != 64:
+        return None
+    escala = float(np.mean(t / _TABLA_LUMA_Q50)) * 100   # 100 = calidad 50
+    return round(5000 / escala if escala > 100 else (200 - escala) / 2)
+
+
+def ruido_auto(q):
+    """h de NL-means para el fondo clásico según la calidad JPEG de la foto.
+    Medido (2 fotos, ×1/2): con q≈35 conviene h=3; con q≥70, h=0 (h=3 pierde 0.5-1.9 dB)."""
+    if q is None:
+        return 3          # sin tabla JPEG: se mantiene el valor anterior
+    return 3 if q < 45 else 2 if q < 65 else 0
+
+
 def _a_tensor(img_bgr, half=False):
     t = torch.from_numpy(img_bgr[:, :, ::-1].copy()).permute(2, 0, 1).float().div(255)
     t = t.unsqueeze(0).to(DEVICE)
@@ -98,6 +132,14 @@ def base_photoshop(img_bgr, size, cantidad=0.6, radio=1.0):
     up = cv2.resize(img_bgr, size, interpolation=cv2.INTER_CUBIC)
     blur = cv2.GaussianBlur(up, (0, 0), radio)
     return cv2.addWeighted(up, 1 + cantidad, blur, -cantidad, 0)
+
+
+def mejorar_iluminacion(img_bgr, clip=1.5):
+    """CLAHE suave sobre la luminancia (LAB): levanta sombras sin quemar luces.
+    EXPERIMENTAL: sin calibrar ni medir (solo existe porque la UI lo pide)."""
+    lab = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2LAB)
+    lab[:, :, 0] = cv2.createCLAHE(clipLimit=clip, tileGridSize=(8, 8)).apply(lab[:, :, 0])
+    return cv2.cvtColor(lab, cv2.COLOR_LAB2BGR)
 
 
 def detectar_caras(img_bgr):
@@ -155,6 +197,9 @@ def mejorar_foto(
     alto=None,                # si das ancho Y alto, se fuerza ese tamaño exacto
     usar_esrgan=True,         # False = solo base Photoshop + caras
     fondo_clasico=False,      # con usar_esrgan=False: fondo = deconvolucion_clasica() en vez de bicúbica+enfoque
+    iteraciones=20,           # Richardson-Lucy del fondo clásico (0 = sin enfocar); ver deconvolucion_clasica
+    iluminacion=False,        # CLAHE suave en luminancia antes de todo (experimental, sin medir)
+    reduccion_ruido='auto',   # NL-means del fondo clásico: 'auto' (según calidad JPEG de la foto) o un número (0 = sin quitar ruido)
     restaurar_caras=True,
     proteger_caras=True,      # bajo las caras usa bicúbica (fiel) en vez de ESRGAN
     restaurador='gfpgan',     # 'codeformer' (licencia NO comercial) o 'gfpgan' (Apache 2.0)
@@ -167,6 +212,8 @@ def mejorar_foto(
     verbose=True,
 ):
     img = leer_imagen(ruta)
+    if iluminacion:
+        img = mejorar_iluminacion(img)
     h0, w0 = img.shape[:2]
     if ancho is None:
         ancho = int(round(w0 * 2)) if w0 > 1024 else 1024
@@ -185,8 +232,10 @@ def mejorar_foto(
         fondo = cv2.resize(x4, size, interpolation=cv2.INTER_AREA)
         log('✓ Real-ESRGAN ×4 → reducido al tamaño final')
     elif fondo_clasico:
-        fondo = deconvolucion_clasica(img, ancho, alto)
-        log('✓ Fondo clásico (sin ruido JPEG + deconvolución, sin IA)')
+        q = calidad_jpeg(ruta)
+        h = ruido_auto(q) if reduccion_ruido == 'auto' else reduccion_ruido
+        fondo = deconvolucion_clasica(img, ancho, alto, reduccion_ruido=h, iteraciones=iteraciones)
+        log(f'✓ Fondo clásico (JPEG q≈{q}, quita ruido h={h} + deconvolución, sin IA)')
     else:
         fondo = base.copy()
 
@@ -204,7 +253,9 @@ def mejorar_foto(
 
     for i, cara in enumerate(caras):
         ancho_cara = float(cara[2])
-        fila = {'cara': i + 1, 'ancho_px': round(ancho_cara), 'accion': '', 'similitud': None}
+        fila = {'cara': i + 1, 'ancho_px': round(ancho_cara), 'accion': '', 'similitud': None,
+                'caja': [round(float(cara[0]) * sx), round(float(cara[1]) * sy),
+                         round(float(cara[2]) * sx), round(float(cara[3]) * sy)]}   # en píxeles de la salida
 
         # alinear desde la ORIGINAL (no desde píxeles inventados por ESRGAN)
         M, _ = cv2.estimateAffinePartial2D(_puntos(cara), FFHQ_512, method=cv2.LMEDS)
@@ -279,11 +330,14 @@ def prueba_con_referencia(ruta_buena, factor=1.6, calidad=35, desenfoque=0.8, **
     """Toma una foto buena, la degrada, la recupera con ambos métodos y mide contra el original.
     PSNR/SSIM = fidelidad de píxeles · ID = similitud de identidad SFace (1.0 = misma cara)."""
     from skimage.metrics import structural_similarity as ssim, peak_signal_noise_ratio as psnr
+    from .perceptual import lpips_entre
     gt = leer_imagen(ruta_buena)
     h, w = gt.shape[:2]
     os.makedirs('salidas', exist_ok=True)
     lq_path = 'salidas/_simulada_whatsapp.jpg'
     cv2.imwrite(lq_path, simular_whatsapp(gt, factor, calidad, desenfoque), [cv2.IMWRITE_JPEG_QUALITY, 100])
+    # el archivo se re-guarda a q100: su tabla ya no dice cuánto se degradó → usar la calidad simulada
+    kw.setdefault('reduccion_ruido', ruido_auto(calidad))
     salida, base, _, _ = mejorar_foto(lq_path, ancho=w, alto=h, guardar=False, verbose=False, **kw)
     caras = detectar_caras(gt)
     filas = []
@@ -297,29 +351,41 @@ def prueba_con_referencia(ruta_buena, factor=1.6, calidad=35, desenfoque=0.8, **
         g1, g2 = cv2.cvtColor(gt, cv2.COLOR_BGR2GRAY), cv2.cvtColor(im, cv2.COLOR_BGR2GRAY)
         filas.append((nombre, psnr(gt, im), ssim(g1, g2),
                       float(np.mean(ids)) if ids else float('nan'),
-                      float(np.min(ids)) if ids else float('nan')))
+                      float(np.min(ids)) if ids else float('nan'),
+                      lpips_entre(gt, im)))
     print(f'Foto {w}×{h} degradada a ×1/{factor}, JPEG q{calidad} · {len(caras)} cara(s)\n')
-    print(f"{'Método':<20}{'PSNR dB':>9}{'SSIM':>8}{'ID prom':>9}{'ID mín':>8}")
-    for n, p, s_, i1, i2 in filas:
-        print(f'{n:<20}{p:>9.2f}{s_:>8.4f}{i1:>9.3f}{i2:>8.3f}')
-    print('\nMás alto = mejor en todas las columnas. Si nucleo-cero no gana en ID, '
+    print(f"{'Método':<20}{'PSNR dB':>9}{'SSIM':>8}{'ID prom':>9}{'ID mín':>8}{'LPIPS↓':>8}")
+    for n, p, s_, i1, i2, lp in filas:
+        print(f'{n:<20}{p:>9.2f}{s_:>8.4f}{i1:>9.3f}{i2:>8.3f}{lp:>8.4f}')
+    print('\nMás alto = mejor en todas las columnas, salvo LPIPS (más bajo = más parecido a la vista). '
+          'Si nucleo-cero no gana en ID, '
           'la IA está cambiando caras: sube umbral_identidad o baja mezcla.')
     return filas, gt, base, salida
 
 # ─── Alternativa 100% clásica: deconvolución (sin IA, sin pesos preentrenados) ─
-def deconvolucion_clasica(img_bgr, ancho=None, alto=None, reduccion_ruido=3, psf_sigma=1.2,
-                          iteraciones=5, sharpen_radius=1.0, sharpen_amount=0.3, pad=24):
-    """Quita ruido JPEG → escala (bicúbica) → Richardson-Lucy + unsharp solo en luminancia.
+def _rl_desde_imagen(y, psf, n, pad):
+    """Richardson-Lucy con estimación inicial = la propia imagen.
+    El de skimage arranca de 0.5 plano: con pocas iteraciones devuelve la foto DESENFOCADA
+    (sube el PSNR, hunde LPIPS). Aquí cada iteración enfoca de verdad."""
+    y = np.pad(y, pad, mode='reflect')
+    est = y.copy()
+    for _ in range(n):
+        conv = cv2.filter2D(est, -1, psf, borderType=cv2.BORDER_REFLECT)
+        est = np.clip(est * cv2.filter2D(y / (conv + 1e-6), -1, psf, borderType=cv2.BORDER_REFLECT), 0, 1)
+    return est[pad:-pad, pad:-pad]
 
-    Medido contra el original real (foto demo degradada como WhatsApp, JPEG q35):
-    bicúbica 31.38 dB · bicúbica+enfoque 31.36 · versión anterior 24.31 · esta 31.53.
-    - reduccion_ruido: NL-means antes de ampliar; sin esto se amplifican los bloques JPEG.
-    - pad reflect: sin relleno, Richardson-Lucy deja un marco oscuro en el borde.
+
+def deconvolucion_clasica(img_bgr, ancho=None, alto=None, reduccion_ruido=3, psf_sigma=1.2,
+                          iteraciones=20, sharpen_radius=1.0, sharpen_amount=0.0, pad=24):
+    """Quita ruido JPEG → escala (bicúbica) → Richardson-Lucy (desde la imagen) solo en luminancia.
+
+    Medido con LPIPS contra el original real (2 fotos, q70/q85): 15-30 iteraciones superan a la
+    bicúbica+enfoque 0.6 (foto 1 q85: 0.145-0.137 vs 0.162); el RL de skimage de la v2 daba 0.206.
+    Coste: PSNR -0.7..-1.4 dB. Un unsharp extra (sharpen_amount>0) empeora LPIPS con >=15 iter.
+    - reduccion_ruido: NL-means antes de ampliar (ver ruido_auto); 0 = sin quitar ruido.
+    - pad reflect: sin relleno, RL deja un marco oscuro en el borde.
     - solo luminancia (Y de YCrCb): enfocar RGB por canal crea halos de color.
-    - pocas iteraciones / amount bajo: más de eso vuelve a producir halos y grano.
     """
-    from skimage.restoration import richardson_lucy
-    from skimage.filters import unsharp_mask
     h0, w0 = img_bgr.shape[:2]
     ancho = ancho if ancho is not None else (int(round(w0 * 2)) if w0 > 1024 else 1024)
     alto = alto if alto is not None else int(round(h0 * ancho / w0))
@@ -327,12 +393,13 @@ def deconvolucion_clasica(img_bgr, ancho=None, alto=None, reduccion_ruido=3, psf
     if reduccion_ruido:
         x = cv2.fastNlMeansDenoisingColored(x, None, reduccion_ruido, reduccion_ruido, 5, 15)
     up = cv2.resize(x, (ancho, alto), interpolation=cv2.INTER_CUBIC)
-    ycc = cv2.cvtColor(up, cv2.COLOR_BGR2YCrCb).astype(np.float64) / 255.0
-    tam = int(psf_sigma * 6) | 1
-    k = cv2.getGaussianKernel(tam, psf_sigma)
-    psf = k @ k.T
-    y = np.pad(ycc[:, :, 0], pad, mode='reflect')
-    y = richardson_lucy(y, psf, num_iter=iteraciones, clip=True)[pad:-pad, pad:-pad]
-    y = unsharp_mask(y, radius=sharpen_radius, amount=sharpen_amount)
+    ycc = cv2.cvtColor(up, cv2.COLOR_BGR2YCrCb).astype(np.float32) / 255.0
+    y = ycc[:, :, 0]
+    if iteraciones:
+        k = cv2.getGaussianKernel(int(psf_sigma * 6) | 1, psf_sigma).astype(np.float32)
+        y = _rl_desde_imagen(y, k @ k.T, iteraciones, pad)
+    if sharpen_amount:
+        from skimage.filters import unsharp_mask
+        y = unsharp_mask(y, radius=sharpen_radius, amount=sharpen_amount)
     ycc[:, :, 0] = np.clip(y, 0, 1)
     return cv2.cvtColor((ycc * 255).round().astype(np.uint8), cv2.COLOR_YCrCb2BGR)

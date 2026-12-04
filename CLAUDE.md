@@ -160,14 +160,23 @@ después cola persistente + autenticación, `Dockerfile` (en Linux sin `mps` el
 pipeline cae a CPU, ~2 min/foto: condiciona el hosting) y política de retención
 de fotos (hoy se quedan en `data/` sin límite).
 
-## Prototipo: decodificación JPEG por variación total (2026-12-04, sin IA)
+## Modo 100 % matemático: variación total + RL (2026-12-04, sin IA)
 
 `nucleo_cero/jpeg_tv.py` (`decodificar_jpeg(ruta)`), según IPOL 2026
 doi:10.5201/ipol.2026.646: TV minimizada dentro de los intervalos de cuantización,
 solo luminancia, 5 iteraciones. Coeficientes recuperados desde la Y decodificada
 (sin dependencias nuevas; fiabilidad medida 0.988-0.9996). Prueba:
-`.venv/bin/python -m tests.test_jpeg_tv` (sin CI todavía). **No integrado** en
-`motor.py`, API ni web app.
+`.venv/bin/python -m tests.test_jpeg_tv` (sin CI todavía).
+
+**Integrado**: `motor.mejorar_matematica()`, ajuste `solo_matematica` en la API
+(apagado por defecto) e interruptor en la web app. No carga ninguna red, ni YuNet
+(lo comprueba la prueba). Sale a `max(1024, 2×ancho)` con tope 2400; usa TV+RL solo
+si es JPEG y se amplía ≥×2 (ancho ≤1200). Si no, bicúbica+enfoque y una nota con el
+motivo. Probado en Chrome: foto 336×394 (TV+RL, 0.6 s), PNG (nota), modo normal.
+
+Por factor de ampliación (misma prueba, sin desenfoque):
+- ×1.17 y ×1.5: bicúbica+enfoque gana a TV+RL en PSNR, SSIM y LPIPS → no usar TV+RL.
+- ×3: TV+RL tiene el mejor LPIPS (q50 en 3/4, resto 4/4).
 
 Medido con referencia, 4 fotos de cámara reducidas a lado largo 1024, q50/71/85/92:
 - **Ampliando ×2**, TV → `deconvolucion_clasica(reduccion_ruido=0)` supera a la actual

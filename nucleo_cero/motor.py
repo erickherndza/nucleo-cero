@@ -190,6 +190,50 @@ def restaurar_cara_512(crop_bgr, restaurador, fidelidad):
     return _a_bgr((out + 1) / 2)
 
 
+# ─── Modo 100 % matemático (sin redes neuronales, ni para detectar caras) ─
+AMPLIACION_MIN_TV = 2.0     # medido: a ×1.17 y ×1.5 pierde contra bicúbica+enfoque; a ×2 y ×3 gana en LPIPS
+ANCHO_MAX_MATE = 2400
+
+
+def ancho_matematico(w0):
+    """(ancho de salida, si se amplía lo suficiente para usar TV)."""
+    ancho = max(1024, round(w0 * AMPLIACION_MIN_TV))
+    if ancho <= ANCHO_MAX_MATE:
+        return ancho, True
+    return max(w0, ANCHO_MAX_MATE), False
+
+
+def mejorar_matematica(ruta, limpiar=True, iteraciones=20, iluminacion=False):
+    """Devuelve (salida, base, método, nota). TV dentro de los intervalos del JPEG → ampliar → RL.
+    Si la foto no es un JPEG utilizable o no se puede ampliar ×2, queda bicúbica+enfoque
+    (medido mejor que RL sin TV en fotos que no vienen desenfocadas) y `nota` dice por qué."""
+    from .jpeg_tv import decodificar_jpeg
+    img = leer_imagen(ruta)
+    h0, w0 = img.shape[:2]
+    ancho, ampliable = ancho_matematico(w0)
+    size = (ancho, round(h0 * ancho / w0))
+    limpia, nota = None, None
+    if not ampliable:
+        nota = f'La foto mide {w0} px de ancho: no se puede ampliar al doble sin pasar de {ANCHO_MAX_MATE} px.'
+    elif calidad_jpeg(ruta) is None:
+        nota = 'No es un JPEG: no hay datos de compresión que aprovechar.'
+    elif not limpiar:
+        nota = '«Apariencia» está apagada: no se limpian los artefactos del JPEG.'
+    else:
+        try:
+            limpia = decodificar_jpeg(ruta)[0]
+        except ValueError as e:
+            nota = f'No se pudo usar la variación total: {e}.'
+    if iluminacion:
+        img = mejorar_iluminacion(img)
+        limpia = None if limpia is None else mejorar_iluminacion(limpia)
+    base = base_photoshop(img, size)
+    if limpia is None:
+        return base.copy(), base, 'bicubica', nota
+    salida = deconvolucion_clasica(limpia, *size, reduccion_ruido=0, iteraciones=iteraciones)
+    return salida, base, 'tv_rl' if iteraciones else 'tv', nota
+
+
 # ─── Pipeline principal ─────────────────────────────────────────────
 def mejorar_foto(
     ruta,

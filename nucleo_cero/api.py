@@ -107,6 +107,7 @@ class Ajustes(BaseModel):
     pixelado: bool = False       # Real-ESRGAN (puede posterizar el fondo: por defecto apagado, medido)
     estructura: bool = True      # Richardson-Lucy (define bordes y texturas)
     proteger_caras: bool = True  # verificar identidad; apagado = restaurar sin verificar
+    solo_matematica: bool = False  # sin redes neuronales: TV + RL (ignora pixelado y caras)
 
 
 # PROPUESTA sin calibrar con fotos variadas (uxabilidad.md §7). Equilibrado = valores medidos/elegidos.
@@ -250,9 +251,17 @@ def _trabajo(job_id: str):
     job['estado'] = f['estado'] = 'procesando'
     job['t0'] = time.perf_counter()
     try:
+        metodo, nota = 'ia', None
         with _candado:
-            salida, base, reporte, _ = motor.mejorar_foto(
-                f['_ruta'], ancho=ancho_proceso(f['ancho']), guardar=False, verbose=False, **job['_params'])
+            if job['ajustes']['solo_matematica']:
+                p = job['_params']
+                salida, base, metodo, nota = motor.mejorar_matematica(
+                    f['_ruta'], limpiar=job['ajustes']['apariencia'], iteraciones=p['iteraciones'],
+                    iluminacion=p['iluminacion'])
+                reporte = []
+            else:
+                salida, base, reporte, _ = motor.mejorar_foto(
+                    f['_ruta'], ancho=ancho_proceso(f['ancho']), guardar=False, verbose=False, **job['_params'])
         if job['cancelar'] or job['foto'] not in _fotos:
             job['estado'] = 'cancelado'
             f['estado'] = 'lista' if f['resultado'] else 'subida'
@@ -264,9 +273,10 @@ def _trabajo(job_id: str):
         h, w = salida.shape[:2]
         dt = round(time.perf_counter() - job['t0'], 1)
         _tiempos.append(dt)
-        job.update(estado='listo', segundos=dt, caras=reporte, ancho_final=w, alto_final=h)
+        job.update(estado='listo', segundos=dt, caras=reporte, ancho_final=w, alto_final=h, metodo=metodo, nota=nota)
         f.update(estado='lista', error=None, ajustes_aplicados=job['ajustes'],
-                 resultado={'segundos': dt, 'caras': reporte, 'ancho': w, 'alto': h, 'job': job_id},
+                 resultado={'segundos': dt, 'caras': reporte, 'ancho': w, 'alto': h, 'job': job_id,
+                            'metodo': metodo, 'nota': nota},
                  _exports={})
     except Exception as e:
         job.update(estado='error', error=str(e))

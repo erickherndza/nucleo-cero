@@ -13,7 +13,8 @@ const TIPOS = [
   ['pixelado', 'Pixelado', 'Recupera nitidez en fotos pequeñas.', 'grid'],
   ['estructura', 'Estructura', 'Define bordes y texturas.', 'layers'],
 ];
-const AJUSTES_BASE = { nivel: 'equilibrado', apariencia: true, iluminacion: false, pixelado: false, estructura: true, proteger_caras: true };
+const AJUSTES_BASE = { nivel: 'equilibrado', apariencia: true, iluminacion: false, pixelado: false, estructura: true, proteger_caras: true, solo_matematica: false };
+const METODOS = { tv_rl: 'Variación total + Richardson-Lucy', tv: 'Variación total', bicubica: 'Bicúbica + enfoque' };
 const ESTADOS = {
   subida: ['Sin mejorar', 'e-subida'], en_cola: ['En cola', 'e-cola'], procesando: ['Procesando…', 'e-proc'],
   lista: ['Mejorada', 'e-lista'], error: ['Error', 'e-error'],
@@ -28,7 +29,7 @@ const S = {
 const $ = (s, r = document) => r.querySelector(s);
 const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const foto = () => S.fotos.find(f => f.id === S.sel) || null;
-const ajustesDe = f => S.ajustes[f.id] || (S.ajustes[f.id] = { ...(f.ajustes_aplicados || AJUSTES_BASE) });
+const ajustesDe = f => S.ajustes[f.id] || (S.ajustes[f.id] = { ...AJUSTES_BASE, ...f.ajustes_aplicados });
 const listas = () => S.fotos.filter(f => f.estado === 'lista');
 
 function kb(b) { return b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; }
@@ -240,6 +241,7 @@ function marcoHTML(f) {
 
 function listaCarasHTML(f) {
   if (!f.resultado) return '<p class="ayuda">Aplica la mejora para ver las caras detectadas.</p>';
+  if (f.resultado.metodo && f.resultado.metodo !== 'ia') return '<p class="ayuda">El resultado actual es 100 % matemático: no se buscaron caras.</p>';
   const caras = f.resultado.caras;
   if (!caras.length) return '<p class="ayuda">No se detectaron caras.</p>';
   const filas = caras.map(c => {
@@ -251,6 +253,13 @@ function listaCarasHTML(f) {
   const rest = caras.filter(c => clasificar(c) === 'rest').length;
   return `<p class="ayuda">${caras.length} detectada(s) · ${rest} restaurada(s)</p><ul class="caras-lista">${filas}</ul>
     <p class="ayuda">Debajo de 64 px no hay información real suficiente para restaurar una cara.</p>`;
+}
+
+/* Aviso previo: cuándo el modo matemático puede usar la variación total */
+function notaMate(f) {
+  if (f.calidad_jpeg == null) return '<div class="aviso" style="margin-top:10px">Esta foto no es JPEG: solo se ampliará con bicúbica + enfoque.</div>';
+  if (f.ancho > 1200) return '<div class="aviso" style="margin-top:10px">Foto de más de 1200 px de ancho: no se puede ampliar al doble, así que solo se usará bicúbica + enfoque.</div>';
+  return `<p class="ayuda">Saldrá a ${Math.max(1024, f.ancho * 2)} px de ancho. Reduce grano y artefactos del JPEG; puede alisar texturas finas como el encaje.</p>`;
 }
 
 function vMejorar() {
@@ -286,30 +295,37 @@ function vMejorar() {
       ${marcoHTML(f)}
       <div class="medidas">
         <span>Original <b>${f.ancho} × ${f.alto} px</b> · ${kb(f.bytes)}</span>
-        ${r ? `<span>Resultado <b>${r.ancho} × ${r.alto} px</b> · ${r.segundos} s</span><span>Nivel: <b>${NIVELES[f.ajustes_aplicados.nivel][0]}</b></span>` : ''}
+        ${r ? `<span>Resultado <b>${r.ancho} × ${r.alto} px</b> · ${r.segundos} s</span><span>Nivel: <b>${NIVELES[f.ajustes_aplicados.nivel][0]}</b></span>${METODOS[r.metodo] ? `<span>Método: <b>${METODOS[r.metodo]}</b> · sin IA</span>` : ''}` : ''}
         ${desact ? '<span class="insignia">Resultado desactualizado: vuelve a aplicar</span>' : ''}
       </div>
+      ${r && r.nota ? `<div class="aviso" style="margin-top:12px">${esc(r.nota)}</div>` : ''}
       ${f.estado === 'error' ? `<div class="aviso" style="margin-top:12px"><b>No se pudo procesar esta foto.</b> ${esc(f.error || '')} <button class="btn chico" id="reintentar" style="margin-left:8px">Reintentar</button></div>` : ''}
       ${cpu ? '<div class="aviso" style="margin-top:12px"><b>Este equipo procesa con CPU.</b> Cada foto puede tardar unos 2 minutos.</div>' : ''}
     </section>
 
     <aside class="ajustes" aria-label="Ajustes">
       <div>
+        <div class="fila-sw"><div><b>Modo 100 % matemático</b><p>Sin inteligencia artificial: solo cálculo sobre los datos de tu foto.</p></div>
+          <button class="sw" role="switch" aria-checked="${!!a.solo_matematica}" aria-label="Modo 100 % matemático" data-sw="solo_matematica"><i></i></button></div>
+        ${a.solo_matematica ? notaMate(f) : ''}
+      </div>
+      <div>
         <h3>Nivel de mejora</h3>
         <div class="seg" role="group" aria-label="Nivel de mejora">
           ${Object.entries(NIVELES).map(([k, [n]]) => `<button data-nivel="${k}" aria-pressed="${a.nivel === k}">${n}</button>`).join('')}
         </div>
-        <p class="ayuda">${NIVELES[a.nivel][1]}</p>
-        ${a.nivel === 'intenso' ? '<div class="aviso" style="margin-top:10px"><b>Con fotos muy pequeñas o muy comprimidas,</b> este nivel agrega detalle que no estaba en el original.</div>' : ''}
+        <p class="ayuda">${a.solo_matematica ? 'En modo matemático el nivel solo cambia cuánto se enfoca.' : NIVELES[a.nivel][1]}</p>
+        ${a.nivel === 'intenso' && !a.solo_matematica ? '<div class="aviso" style="margin-top:10px"><b>Con fotos muy pequeñas o muy comprimidas,</b> este nivel agrega detalle que no estaba en el original.</div>' : ''}
       </div>
       <div>
         <h3>Qué quieres mejorar</h3>
         <div class="rejilla">
-          ${TIPOS.map(([k, t, d, i]) => `<button class="tog" data-tipo="${k}" aria-pressed="${a[k]}">${ico(i, 22, 'ic')}<b>${t}</b><small>${d}</small><span class="chk">${ico('check', 12)}</span></button>`).join('')}
+          ${TIPOS.filter(([k]) => !(a.solo_matematica && k === 'pixelado')).map(([k, t, d, i]) => `<button class="tog" data-tipo="${k}" aria-pressed="${a[k]}">${ico(i, 22, 'ic')}<b>${t}</b><small>${d}</small><span class="chk">${ico('check', 12)}</span></button>`).join('')}
         </div>
-        ${a.pixelado ? '<p class="ayuda" style="color:var(--ambar)">Pixelado usa Real-ESRGAN: en fotos ya comprimidas por WhatsApp puede dar un aspecto pintado en el fondo. Revisa el resultado.</p>' : ''}
+        ${a.pixelado && !a.solo_matematica ? '<p class="ayuda" style="color:var(--ambar)">Pixelado usa Real-ESRGAN: en fotos ya comprimidas por WhatsApp puede dar un aspecto pintado en el fondo. Revisa el resultado.</p>' : ''}
         ${a.iluminacion ? '<p class="ayuda" style="color:var(--ambar)">Iluminación es experimental y todavía no está medida.</p>' : ''}
       </div>
+      ${a.solo_matematica ? '' : `
       <div>
         <h3>Caras</h3>
         <div class="fila-sw"><div><b>Proteger la identidad</b><p>Si la IA cambia demasiado una cara, se conserva la versión fiel.</p></div>
@@ -318,9 +334,9 @@ function vMejorar() {
         <div class="fila-sw"><div><b>Mostrar caras detectadas</b></div>
           <button class="sw" role="switch" aria-checked="${S.mostrarCaras}" aria-label="Mostrar caras detectadas" data-sw="mostrar"><i></i></button></div>
         ${listaCarasHTML(f)}
-      </div>
+      </div>`}
       <div class="pie-ajustes">
-        <p class="peq">No hay vista previa en vivo: «Aplicar mejora» genera la versión final y verifica las caras.</p>
+        <p class="peq">No hay vista previa en vivo: «Aplicar mejora» genera la versión final${a.solo_matematica ? '' : ' y verifica las caras'}.</p>
         <button class="btn primario" id="aplicar" ${activa ? 'disabled' : ''}>${activa ? 'Procesando…' : r ? (desact ? 'Aplicar mejora de nuevo' : 'Aplicar mejora otra vez') : 'Aplicar mejora'}</button>
         <a class="btn" href="#/exportar" ${listas().length ? '' : 'aria-disabled="true"'} id="ir-exportar">Continuar a exportar</a>
       </div>
@@ -346,7 +362,7 @@ function enlazarMejorar() {
   document.querySelectorAll('[data-nivel]').forEach(b => b.onclick = () => { a.nivel = b.dataset.nivel; render(); });
   document.querySelectorAll('[data-tipo]').forEach(b => b.onclick = () => { a[b.dataset.tipo] = !a[b.dataset.tipo]; render(); });
   document.querySelectorAll('[data-sw]').forEach(b => b.onclick = () => {
-    if (b.dataset.sw === 'mostrar') S.mostrarCaras = !S.mostrarCaras; else a.proteger_caras = !a.proteger_caras;
+    if (b.dataset.sw === 'mostrar') S.mostrarCaras = !S.mostrarCaras; else a[b.dataset.sw] = !a[b.dataset.sw];
     render();
   });
   ['#aplicar', '#aplicar-m'].forEach(s => { const b = $(s); if (b) b.onclick = aplicar; });

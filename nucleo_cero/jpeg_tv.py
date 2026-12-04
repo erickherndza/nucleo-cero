@@ -1,4 +1,4 @@
-"""Decodificación JPEG por variación total (PROTOTIPO, sin IA).
+"""Decodificación JPEG por variación total (sin IA).
 
 Basado en Li et al., IPOL 2026 (doi:10.5201/ipol.2026.646). El JPEG solo dice en qué
 intervalo estaba cada coeficiente DCT; el decodificador normal toma el centro. Aquí se
@@ -87,6 +87,8 @@ def decodificar_jpeg(ruta, iteraciones=5, costo='tv'):
     exif = im.getexif()
     gris = im.mode == 'L'
     im.draft('L' if gris else 'YCbCr', im.size)             # sin pasar por RGB
+    if not gris and im.mode != 'YCbCr':
+        raise ValueError('este JPEG no guarda la luminancia por separado')
     a = np.array(im)
     y = a if gris else a[:, :, 0]
     y2, fiabilidad = suavizar_luminancia(y, q, iteraciones, costo)

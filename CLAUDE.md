@@ -193,6 +193,18 @@ Medido con referencia, 4 fotos de cámara reducidas a lado largo 1024, q50/71/85
   encaje/tela alisa textura. No recupera detalle nuevo. Sus caras (54 y 62 px) quedan
   bajo `cara_minima`, así que la app actual no les aplica GFPGAN.
 
+## Dos defectos corregidos con una foto real (2026-12-04, 512×570 q85)
+
+- **Costura horizontal bajo la barbilla**: la elipse de pegado (290+235 > 512) valía 1.0
+  en el borde inferior del recorte. `motor.mascara_cara()` la lleva a 0 (prueba
+  `tests/test_mascara.py`). El notebook y `upscale.md` conservan la máscara anterior.
+- **Punteado en bordes oscuros** en el modo normal: RL amplificando ruido JPEG. Ahora
+  el fondo clásico pasa por `jpeg_tv` si es JPEG, «Apariencia» está activa y se amplía
+  ≥1.15 (`AMPLIACION_MIN_FONDO_TV`).
+- Con «Pixelado» (Real-ESRGAN) activo salen aspecto plástico y un borde claro alrededor
+  de la camisa; sigue apagado por defecto.
+- Exportar a 2048 una salida de 1024 solo interpola: no añade detalle.
+
 ## Invariantes verificados (no re-descubrir)
 
 - **Verificación de identidad no es opcional**: cada cara restaurada se

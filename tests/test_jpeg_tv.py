@@ -6,7 +6,7 @@ import tempfile
 import cv2
 import numpy as np
 
-from nucleo_cero import motor
+from nucleo_cero import jpeg_tv, motor
 from nucleo_cero.jpeg_tv import _dct, suavizar_luminancia
 
 
@@ -44,7 +44,25 @@ def test_modo_matematico_sin_modelos():
     assert not motor._CACHE, f'el modo matemático cargó modelos: {list(motor._CACHE)}'
 
 
+def test_fondo_normal_usa_tv_solo_al_ampliar():
+    llamadas, real = [], jpeg_tv.decodificar_jpeg
+    jpeg_tv.decodificar_jpeg = lambda r, *a, **k: llamadas.append(r) or real(r, *a, **k)
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            ruta = os.path.join(d, 'f.jpg')
+            cv2.imwrite(ruta, np.random.default_rng(2).integers(0, 255, (120, 400, 3), np.uint8))
+            kw = dict(usar_esrgan=False, fondo_clasico=True, restaurar_caras=False,
+                      proteger_caras=False, guardar=False, verbose=False)
+            for ancho, extra, toca in [(800, {}, True), (400, {}, False), (800, {'reduccion_ruido': 0}, False)]:
+                llamadas.clear()
+                motor.mejorar_foto(ruta, ancho=ancho, **kw, **extra)
+                assert bool(llamadas) == toca, (ancho, extra, llamadas)
+    finally:
+        jpeg_tv.decodificar_jpeg = real
+
+
 if __name__ == '__main__':
+    test_fondo_normal_usa_tv_solo_al_ampliar()
     test_respeta_intervalos_y_suaviza()
     test_modo_matematico_sin_modelos()
     print('OK')

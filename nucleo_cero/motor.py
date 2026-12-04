@@ -179,6 +179,18 @@ def _escalar_cara(cara, s):
     return c
 
 
+def mascara_cara(margen=48):
+    """Máscara (512×512) para pegar la cara alineada. La elipse sobresale del recorte por
+    abajo (290+235 > 512): sin la rampa, la mezcla se cortaba en seco y dejaba una línea
+    en el cuello. A más de `margen` px de los bordes casi no cambia nada."""
+    m = np.zeros((512, 512), np.float32)
+    cv2.ellipse(m, (256, 290), (190, 235), 0, 0, 360, 1, -1)
+    m = cv2.GaussianBlur(m, (0, 0), 25)
+    r = np.clip(np.minimum(np.arange(512), np.arange(512)[::-1]) / margen, 0, 1).astype(np.float32)
+    r = r * r * (3 - 2 * r)   # rampa suave
+    return m * np.outer(r, r)
+
+
 def restaurar_cara_512(crop_bgr, restaurador, fidelidad):
     """Recibe cara alineada 512×512 BGR, devuelve restaurada 512×512 BGR."""
     t = _a_tensor(crop_bgr) * 2 - 1  # los modelos de cara usan [-1, 1]
@@ -234,6 +246,11 @@ def mejorar_matematica(ruta, limpiar=True, iteraciones=20, iluminacion=False):
     return salida, base, 'tv_rl' if iteraciones else 'tv', nota
 
 
+# Medido de ×1.17 a ×3: TV antes del RL supera al fondo anterior en PSNR, SSIM y LPIPS, y quita
+# el punteado que el RL sacaba del ruido JPEG. Por debajo de ese factor no está medido.
+AMPLIACION_MIN_FONDO_TV = 1.15
+
+
 # ─── Pipeline principal ─────────────────────────────────────────────
 def mejorar_foto(
     ruta,
@@ -277,9 +294,22 @@ def mejorar_foto(
         log('✓ Real-ESRGAN ×4 → reducido al tamaño final')
     elif fondo_clasico:
         q = calidad_jpeg(ruta)
-        h = ruido_auto(q) if reduccion_ruido == 'auto' else reduccion_ruido
-        fondo = deconvolucion_clasica(img, ancho, alto, reduccion_ruido=h, iteraciones=iteraciones)
-        log(f'✓ Fondo clásico (JPEG q≈{q}, quita ruido h={h} + deconvolución, sin IA)')
+        limpia = None
+        if reduccion_ruido == 'auto' and q is not None and sx >= AMPLIACION_MIN_FONDO_TV:
+            from .jpeg_tv import decodificar_jpeg
+            try:
+                limpia = decodificar_jpeg(ruta)[0]
+            except ValueError:
+                pass
+        if limpia is not None:
+            if iluminacion:
+                limpia = mejorar_iluminacion(limpia)
+            fondo = deconvolucion_clasica(limpia, ancho, alto, reduccion_ruido=0, iteraciones=iteraciones)
+            log(f'✓ Fondo clásico (JPEG q≈{q}, variación total + deconvolución, sin IA)')
+        else:
+            h = ruido_auto(q) if reduccion_ruido == 'auto' else reduccion_ruido
+            fondo = deconvolucion_clasica(img, ancho, alto, reduccion_ruido=h, iteraciones=iteraciones)
+            log(f'✓ Fondo clásico (JPEG q≈{q}, quita ruido h={h} + deconvolución, sin IA)')
     else:
         fondo = base.copy()
 
@@ -291,9 +321,7 @@ def mejorar_foto(
     if caras:
         log(f'✓ {len(caras)} cara(s) detectada(s)')
     s = (sx + sy) / 2
-    elipse = np.zeros((512, 512), np.float32)
-    cv2.ellipse(elipse, (256, 290), (190, 235), 0, 0, 360, 1, -1)
-    elipse = cv2.GaussianBlur(elipse, (0, 0), 25)
+    elipse = mascara_cara()
 
     for i, cara in enumerate(caras):
         ancho_cara = float(cara[2])

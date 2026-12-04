@@ -106,8 +106,8 @@ frente a Colab (solo se comprobó que corre y el reporte de identidad).
 HTML/CSS/JS sin dependencias en `nucleo_cero/static/` (`index.html`, `app.css`,
 `app.js`), servida por la propia API en `/`. Tres pantallas por hash
 (`#/` Cargar · `#/mejorar` · `#/exportar`), tema oscuro con los tokens del
-documento. **Arranque:** `.venv/bin/uvicorn nucleo_cero.api:app --port 8010`
-(el 8000 lo ocupa otro proceso de Erick).
+documento. **Arranque:** `.venv/bin/uvicorn nucleo_cero.api:app --port 8011`
+(8000 y 8010 ocupados por otros procesos de Erick).
 
 API de la web app (además de la v1 síncrona, que se conserva): `POST /api/v1/fotos`
 (varias; errores por archivo sin bloquear), `GET/DELETE /fotos/{id}`,
@@ -153,12 +153,38 @@ archivos grandes (25 MB), lector de pantalla, recorrido completo solo con teclad
 Un caso sin reproducir: una vez el ancho de exportación apareció en 2048 sin que
 nadie lo eligiera; repetida la misma secuencia dos veces no volvió a pasar.
 
-**Siguiente (Erick priorizó el algoritmo sobre la UX):** LPIPS sobre el recorte de
-cada cara; filtrar maniquíes; calibrar Sutil/Intenso con fotos reales;
-validar RL en más fotos (bordes de alto contraste vistos en 1 foto);
+## Estado y siguiente paso (2026-12-04)
+
+Mejoras matemáticas **aplicadas y subidas**: modo 100 % matemático, variación total
+antes del RL en el fondo del modo normal (JPEG, ampliando ≥1.15) y sin costura bajo
+la barbilla. Detalle y mediciones en las dos secciones siguientes. Esto deja atrás lo
+que dicen más abajo sobre el fondo clásico como «quita ruido h + deconvolución» en
+esos casos. El puerto 8010 lo ocupa Docker: arrancar la app en **8011**
+(`.venv/bin/uvicorn nucleo_cero.api:app --port 8011`, sin `--reload`: reiniciar tras
+cambiar el motor).
+
+**SIGUIENTE (pedido por Erick): ver cómo ajustar para mejorar los bordes.** Punto de
+partida, observado en `DSC_0133` (cuello y camisa sobre pared clara), sin medir aún:
+- Sin Pixelado: sin filo claro, pero bordes diagonales algo dentados (se ve al
+  estirar a 2048) y letras del cartel más suaves.
+- Con Pixelado (Real-ESRGAN): bordes y letras limpios, pero filo claro alrededor de
+  la camisa y aspecto pintado en piel y tela.
+- Imágenes de comparación en `salidas/DSC_0133/` (ignorada por git); original en
+  `~/Desktop/DSC_0133.JPG` (512×570, q85).
+- Ideas sin probar: ampliación dirigida por bordes en vez de bicúbica antes del RL;
+  revisar halos/dentado según iteraciones RL y σ del PSF; usar Real-ESRGAN solo en
+  letras y bordes, sin tocar personas (esto último ya no sería matemático).
+- Medir en zonas de borde (recorte + LPIPS y vista a escala real), no solo con la
+  media de la foto.
+
+Propuesto y sin respuesta: renombrar «Pixelado» a «Nitidez con IA» (Erick lo activó
+dos veces en una foto donde empeora el resultado).
+
+Pendiente de antes: LPIPS sobre el recorte de cada cara; filtrar maniquíes; calibrar
+Sutil/Intenso; llevar `mascara_cara()` al notebook y `upscale.md`; CI para `tests/`;
 después cola persistente + autenticación, `Dockerfile` (en Linux sin `mps` el
-pipeline cae a CPU, ~2 min/foto: condiciona el hosting) y política de retención
-de fotos (hoy se quedan en `data/` sin límite).
+pipeline cae a CPU, ~2 min/foto: condiciona el hosting) y política de retención de
+fotos (hoy se quedan en `data/` sin límite).
 
 ## Modo 100 % matemático: variación total + RL (2026-12-04, sin IA)
 

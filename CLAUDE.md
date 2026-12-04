@@ -87,7 +87,7 @@ versionar). Hecho hasta ahora:
 - `nucleo_cero/api.py` — FastAPI (v1 síncrona + web app, ver sección «Web app local»): `POST /api/v1/procesar`
   (campo `foto`, `esrgan` opcional), `GET /api/v1/estado/{id}`,
   `/resultado/{id}`, `/metricas`. Arranque:
-  `.venv/bin/uvicorn nucleo_cero.api:app --port 8010`.
+  `.venv/bin/uvicorn nucleo_cero.api:app --port 8011`.
   Trabajos en memoria (se pierden al reiniciar), un candado serializa el
   motor, límite 25 MB, nombre en disco = id propio (nunca el del cliente).
   Sin autenticación todavía.

@@ -160,6 +160,30 @@ después cola persistente + autenticación, `Dockerfile` (en Linux sin `mps` el
 pipeline cae a CPU, ~2 min/foto: condiciona el hosting) y política de retención
 de fotos (hoy se quedan en `data/` sin límite).
 
+## Prototipo: decodificación JPEG por variación total (2026-12-04, sin IA)
+
+`nucleo_cero/jpeg_tv.py` (`decodificar_jpeg(ruta)`), según IPOL 2026
+doi:10.5201/ipol.2026.646: TV minimizada dentro de los intervalos de cuantización,
+solo luminancia, 5 iteraciones. Coeficientes recuperados desde la Y decodificada
+(sin dependencias nuevas; fiabilidad medida 0.988-0.9996). Prueba:
+`.venv/bin/python -m tests.test_jpeg_tv` (sin CI todavía). **No integrado** en
+`motor.py`, API ni web app.
+
+Medido con referencia, 4 fotos de cámara reducidas a lado largo 1024, q50/71/85/92:
+- **Ampliando ×2**, TV → `deconvolucion_clasica(reduccion_ruido=0)` supera a la actual
+  en PSNR (+0.3 a +1.2 dB según degradación y q), SSIM y LPIPS (4/4 fotos en cada q),
+  con y sin desenfoque previo 0.8.
+- TV → bicúbica+enfoque da el mejor PSNR/SSIM sin desenfoque previo.
+- **Al mismo tamaño NO sirve a la vista**: PSNR +0.3 (q50) / +0.16 (q71), peor en
+  q85/92, y LPIPS peor en todos. Dirichlet apenas cambia nada. Usar TV solo como
+  paso previo a ampliar.
+- Sin desenfoque previo, el RL actual queda 1.5-3.5 dB bajo la bicúbica+enfoque y no
+  gana en LPIPS a q71-92: la ventaja de RL20 medida en 2026-10-25 depende de que la
+  foto venga desenfocada.
+- Foto real 336×394 q87 (×3.05, sin referencia): TV+RL se ve con menos grano; en
+  encaje/tela alisa textura. No recupera detalle nuevo. Sus caras (54 y 62 px) quedan
+  bajo `cara_minima`, así que la app actual no les aplica GFPGAN.
+
 ## Invariantes verificados (no re-descubrir)
 
 - **Verificación de identidad no es opcional**: cada cara restaurada se

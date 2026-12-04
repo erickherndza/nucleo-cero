@@ -11,3 +11,4 @@ uvicorn
 python-multipart
 lpips
 pillow-heif
+scipy

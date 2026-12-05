@@ -13,8 +13,8 @@ const TIPOS = [
   ['pixelado', 'Pixelado', 'Recupera nitidez en fotos pequeñas.', 'grid'],
   ['estructura', 'Estructura', 'Define bordes y texturas.', 'layers'],
 ];
-const AJUSTES_BASE = { nivel: 'equilibrado', apariencia: true, iluminacion: false, pixelado: false, estructura: true, proteger_caras: true, solo_matematica: false };
-const METODOS = { tv_rl: 'Variación total + Richardson-Lucy', tv: 'Variación total', bicubica: 'Bicúbica + enfoque' };
+const AJUSTES_BASE = { nivel: 'equilibrado', apariencia: true, iluminacion: false, pixelado: false, estructura: true, proteger_caras: true, solo_matematica: false, suavizar_bordes: false };
+const METODOS = { tv_rl: 'Variación total + Richardson-Lucy', tv: 'Variación total', tv_bordes_rl: 'Variación total + bordes (DCCI) + Richardson-Lucy', tv_bordes: 'Variación total + bordes (DCCI)', bicubica: 'Bicúbica + enfoque' };
 const ESTADOS = {
   subida: ['Sin mejorar', 'e-subida'], en_cola: ['En cola', 'e-cola'], procesando: ['Procesando…', 'e-proc'],
   lista: ['Mejorada', 'e-lista'], error: ['Error', 'e-error'],
@@ -308,6 +308,8 @@ function vMejorar() {
         <div class="fila-sw"><div><b>Modo 100 % matemático</b><p>Sin inteligencia artificial: solo cálculo sobre los datos de tu foto.</p></div>
           <button class="sw" role="switch" aria-checked="${!!a.solo_matematica}" aria-label="Modo 100 % matemático" data-sw="solo_matematica"><i></i></button></div>
         ${a.solo_matematica ? notaMate(f) : ''}
+        ${a.solo_matematica ? `<div class="fila-sw" style="margin-top:12px"><div><b>Suavizar bordes</b><p>Menos dientes en bordes marcados. El cambio es sutil y puede ondular un poco encajes o tramas.</p></div>
+          <button class="sw" role="switch" aria-checked="${!!a.suavizar_bordes}" aria-label="Suavizar bordes" data-sw="suavizar_bordes"><i></i></button></div>` : ''}
       </div>
       <div>
         <h3>Nivel de mejora</h3>

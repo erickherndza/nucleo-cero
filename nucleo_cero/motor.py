@@ -215,7 +215,7 @@ def ancho_matematico(w0):
     return max(w0, ANCHO_MAX_MATE), False
 
 
-def mejorar_matematica(ruta, limpiar=True, iteraciones=20, iluminacion=False):
+def mejorar_matematica(ruta, limpiar=True, iteraciones=20, iluminacion=False, suavizar_bordes=False):
     """Devuelve (salida, base, método, nota). TV dentro de los intervalos del JPEG → ampliar → RL.
     Si la foto no es un JPEG utilizable o no se puede ampliar ×2, queda bicúbica+enfoque
     (medido mejor que RL sin TV en fotos que no vienen desenfocadas) y `nota` dice por qué."""
@@ -242,8 +242,12 @@ def mejorar_matematica(ruta, limpiar=True, iteraciones=20, iluminacion=False):
     base = base_photoshop(img, size)
     if limpia is None:
         return base.copy(), base, 'bicubica', nota
+    metodo = 'tv'
+    if suavizar_bordes:   # DCCI solo en bordes de una dirección; el resto sigue siendo bicúbica
+        from .dcci import ampliar_selectiva
+        limpia, metodo = ampliar_selectiva(limpia, *size), 'tv_bordes'
     salida = deconvolucion_clasica(limpia, *size, reduccion_ruido=0, iteraciones=iteraciones)
-    return salida, base, 'tv_rl' if iteraciones else 'tv', nota
+    return salida, base, metodo + ('_rl' if iteraciones else ''), nota
 
 
 # Medido de ×1.17 a ×3: TV antes del RL supera al fondo anterior en PSNR, SSIM y LPIPS, y quita

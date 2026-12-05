@@ -108,6 +108,7 @@ class Ajustes(BaseModel):
     estructura: bool = True      # Richardson-Lucy (define bordes y texturas)
     proteger_caras: bool = True  # verificar identidad; apagado = restaurar sin verificar
     solo_matematica: bool = False  # sin redes neuronales: TV + RL (ignora pixelado y caras)
+    suavizar_bordes: bool = False  # solo en modo matemático: DCCI en bordes de una dirección
 
 
 # PROPUESTA sin calibrar con fotos variadas (uxabilidad.md §7). Equilibrado = valores medidos/elegidos.
@@ -257,7 +258,7 @@ def _trabajo(job_id: str):
                 p = job['_params']
                 salida, base, metodo, nota = motor.mejorar_matematica(
                     f['_ruta'], limpiar=job['ajustes']['apariencia'], iteraciones=p['iteraciones'],
-                    iluminacion=p['iluminacion'])
+                    iluminacion=p['iluminacion'], suavizar_bordes=job['ajustes']['suavizar_bordes'])
                 reporte = []
             else:
                 salida, base, reporte, _ = motor.mejorar_foto(

@@ -41,6 +41,12 @@ def test_modo_matematico_sin_modelos():
             salida, _, usado, nota = motor.mejorar_matematica(ruta)
             assert (usado, salida.shape[1]) == (metodo, ancho), (nombre, usado, salida.shape[1])
             assert (nota is None) == (metodo == 'tv_rl'), (nombre, nota)
+        ruta = os.path.join(d, 'chica.jpg')
+        normal, _, m1, _ = motor.mejorar_matematica(ruta)
+        suave, _, m2, _ = motor.mejorar_matematica(ruta, suavizar_bordes=True)
+        assert (m1, m2) == ('tv_rl', 'tv_bordes_rl'), (m1, m2)
+        assert normal.shape == suave.shape and np.any(normal != suave), '«Suavizar bordes» no cambia nada'
+        assert motor.mejorar_matematica(os.path.join(d, 'chica.png'), suavizar_bordes=True)[2] == 'bicubica'
     assert not motor._CACHE, f'el modo matemático cargó modelos: {list(motor._CACHE)}'
 
 

@@ -163,8 +163,8 @@ esos casos. El puerto 8010 lo ocupa Docker: arrancar la app en **8011**
 (`.venv/bin/uvicorn nucleo_cero.api:app --port 8011`, sin `--reload`: reiniciar tras
 cambiar el motor).
 
-**SIGUIENTE (pedido por Erick): ver cómo ajustar para mejorar los bordes.** Punto de
-partida, observado en `DSC_0133` (cuello y camisa sobre pared clara), sin medir aún:
+**Bordes (pedido por Erick): primer avance integrado, ver «DCCI para bordes».**
+Sigue abierto el filo claro del contorno. Punto de partida original, observado en `DSC_0133` (cuello y camisa sobre pared clara), sin medir aún:
 - Sin Pixelado: sin filo claro, pero bordes diagonales algo dentados (se ve al
   estirar a 2048) y letras del cartel más suaves.
 - Con Pixelado (Real-ESRGAN): bordes y letras limpios, pero filo claro alrededor de
@@ -186,7 +186,7 @@ después cola persistente + autenticación, `Dockerfile` (en Linux sin `mps` el
 pipeline cae a CPU, ~2 min/foto: condiciona el hosting) y política de retención de
 fotos (hoy se quedan en `data/` sin límite).
 
-## Prototipo DCCI para bordes (2026-12-04, NO integrado)
+## DCCI para bordes (2026-12-04)
 
 `nucleo_cero/dcci.py` (`ampliar`, `ampliar_x2`), Zhou et al. 2012, luminancia, entre
 `jpeg_tv` y el RL (en vez de bicúbica). Prueba: `.venv/bin/python -m tests.test_dcci`.
@@ -198,10 +198,13 @@ frente al actual TV+bicúbica+RL:
 - A escala real: diagonales algo menos dentadas (cuello en `DSC_0133`), sin halos
   nuevos; la mejora visible es modesta. **En texturas finas (encaje de `CYMERA`,
   ×3) crea remolinos con aspecto de óleo**, que LPIPS no penalizó.
-- Comparaciones en `salidas/prueba_dcci/` (`*_3.png`). Integración pendiente de Erick.
+- Comparaciones en `salidas/prueba_dcci/` (`*_3.png`).
 
 **DCCI selectivo** (`dcci.ampliar_selectiva`: DCCI solo donde `mascara_bordes` ve un
-borde de una sola dirección; σ=1.5, coherencia .3-.6; **tampoco integrado**).
+borde de una sola dirección; σ=1.5, coherencia .3-.6). **Integrado** como «Suavizar
+bordes» (`suavizar_bordes`, apagado por defecto), solo en el modo matemático y solo
+cuando hay TV (JPEG, ×2 o más). Probado en Chrome con `CYMERA` (0.6 s).
+DCCI en todo sigue sin integrar.
 LPIPS en recortes de borde, q71/85, con y sin desenfoque:
 
 | fotos | actual | DCCI en todo | selectivo |

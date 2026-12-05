@@ -3,7 +3,7 @@ Ejecutar: .venv/bin/python -m tests.test_dcci"""
 import cv2
 import numpy as np
 
-from nucleo_cero.dcci import ampliar_x2
+from nucleo_cero.dcci import ampliar_x2, mascara_bordes
 
 
 def test_alineado_y_tamano():
@@ -25,7 +25,19 @@ def test_diagonal_mejor_que_bicubica():
     assert d < c, f'en una diagonal DCCI ({d:.3f}) no mejora a la bicúbica ({c:.3f})'
 
 
+def test_mascara_solo_en_bordes_de_una_direccion():
+    y, x = np.mgrid[0:96, 0:96]
+    borde = np.where(x + y < 96, 40.0, 210.0)
+    cuadros = np.where(((x // 4) + (y // 4)) % 2 == 0, 40.0, 210.0)   # textura: direcciones mezcladas
+    plano = np.full((96, 96), 128.0)
+    dentro = lambda m: float(m[16:-16, 16:-16].mean())
+    assert mascara_bordes(borde)[48, 47] > 0.95, 'no detecta un borde diagonal claro'
+    assert dentro(mascara_bordes(cuadros)) < 0.15, f'marca la textura ({dentro(mascara_bordes(cuadros)):.2f})'
+    assert dentro(mascara_bordes(plano)) < 1e-6, 'marca una zona plana'
+
+
 if __name__ == '__main__':
+    test_mascara_solo_en_bordes_de_una_direccion()
     test_alineado_y_tamano()
     test_diagonal_mejor_que_bicubica()
     print('OK')

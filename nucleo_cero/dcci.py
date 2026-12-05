@@ -77,3 +77,28 @@ def ampliar(img_bgr, ancho, alto):
     out = cv2.resize(ycc, (ancho, alto), interpolation=cv2.INTER_CUBIC)
     out[:, :, 0] = np.clip(y, 0, 255).round()
     return cv2.cvtColor(out, cv2.COLOR_YCrCb2BGR)
+
+
+def _rampa(x, a, b):
+    t = np.clip((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def mascara_bordes(y, sigma=1.5, coherencia=(0.3, 0.6), fuerza=(4, 12)):
+    """0-1 por píxel de la original: borde marcado Y de una sola dirección (tensor de estructura).
+    En texturas (direcciones mezcladas) y zonas planas vale ~0."""
+    s = cv2.GaussianBlur(y.astype(np.float32), (0, 0), 0.7)
+    gx, gy = cv2.Sobel(s, cv2.CV_32F, 1, 0) / 8, cv2.Sobel(s, cv2.CV_32F, 0, 1) / 8
+    a, b, c = (cv2.GaussianBlur(v, (0, 0), sigma) for v in (gx * gx, gy * gy, gx * gy))
+    coh = np.sqrt((a - b) ** 2 + 4 * c * c) / (a + b + 1e-6)
+    return (_rampa(coh, *coherencia) * _rampa(np.sqrt(a + b), *fuerza)).astype(np.float32)
+
+
+def ampliar_selectiva(img_bgr, ancho, alto):
+    """DCCI solo en los bordes de `mascara_bordes`; el resto, bicúbica."""
+    ycc = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2YCrCb)
+    m = cv2.resize(mascara_bordes(ycc[:, :, 0]), (ancho, alto), interpolation=cv2.INTER_LINEAR)
+    out = cv2.resize(ycc, (ancho, alto), interpolation=cv2.INTER_CUBIC)
+    dirigida = cv2.cvtColor(ampliar(img_bgr, ancho, alto), cv2.COLOR_BGR2YCrCb)[:, :, 0]
+    out[:, :, 0] = np.clip(m * dirigida + (1 - m) * out[:, :, 0], 0, 255).round()
+    return cv2.cvtColor(out, cv2.COLOR_YCrCb2BGR)

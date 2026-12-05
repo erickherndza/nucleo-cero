@@ -198,9 +198,24 @@ frente al actual TV+bicúbica+RL:
 - A escala real: diagonales algo menos dentadas (cuello en `DSC_0133`), sin halos
   nuevos; la mejora visible es modesta. **En texturas finas (encaje de `CYMERA`,
   ×3) crea remolinos con aspecto de óleo**, que LPIPS no penalizó.
-- Comparaciones en `salidas/prueba_dcci/`. Pendiente de decisión de Erick.
-- Idea sin probar: usar DCCI solo donde el borde sea fuerte y de una sola dirección
-  (coherencia del tensor de estructura) y bicúbica en las texturas.
+- Comparaciones en `salidas/prueba_dcci/` (`*_3.png`). Integración pendiente de Erick.
+
+**DCCI selectivo** (`dcci.ampliar_selectiva`: DCCI solo donde `mascara_bordes` ve un
+borde de una sola dirección; σ=1.5, coherencia .3-.6; **tampoco integrado**).
+LPIPS en recortes de borde, q71/85, con y sin desenfoque:
+
+| fotos | actual | DCCI en todo | selectivo |
+|---|---|---|---|
+| 4 de cámara (usadas para elegir) ×2 | .1196 | .1037 | .1052 |
+| 4 de cámara ×3 | .2131 | .1637 | .1716 |
+| 3 apartadas ×2 | .1185 | **.1307** | .1171 |
+| 3 apartadas ×3 | .2251 | .2213 | .2082 |
+
+- En las apartadas DCCI en todo empeora o apenas cambia (LPIPS completo peor en ×2
+  y ×3); el selectivo no empeora en ninguna fila y conserva 84-90 % de la ganancia
+  en las de cámara. Las apartadas son fotos ya comprimidas: referencia floja.
+- Visual: en el encaje de `CYMERA` los remolinos bajan mucho pero no desaparecen
+  (el encaje tiene tramos localmente de una dirección). Mejora visible modesta.
 
 ## Modo 100 % matemático: variación total + RL (2026-12-04, sin IA)
 

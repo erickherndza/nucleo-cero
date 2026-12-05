@@ -186,6 +186,22 @@ después cola persistente + autenticación, `Dockerfile` (en Linux sin `mps` el
 pipeline cae a CPU, ~2 min/foto: condiciona el hosting) y política de retención de
 fotos (hoy se quedan en `data/` sin límite).
 
+## Prototipo DCCI para bordes (2026-12-04, NO integrado)
+
+`nucleo_cero/dcci.py` (`ampliar`, `ampliar_x2`), Zhou et al. 2012, luminancia, entre
+`jpeg_tv` y el RL (en vez de bicúbica). Prueba: `.venv/bin/python -m tests.test_dcci`.
+Medido: 4 fotos con referencia, ×2 y ×3, con y sin desenfoque 0.8, q50/71/85/92,
+frente al actual TV+bicúbica+RL:
+- LPIPS en recortes de borde (6 losetas de 128 px): 10-30 % mejor, 4/4 fotos salvo
+  ×2 q92 sin desenfoque (3/4). LPIPS de foto completa mejor en las 16 condiciones.
+- PSNR/SSIM: ×2 sube 0.1-0.3 dB sin desenfoque; en ×3 prácticamente iguales.
+- A escala real: diagonales algo menos dentadas (cuello en `DSC_0133`), sin halos
+  nuevos; la mejora visible es modesta. **En texturas finas (encaje de `CYMERA`,
+  ×3) crea remolinos con aspecto de óleo**, que LPIPS no penalizó.
+- Comparaciones en `salidas/prueba_dcci/`. Pendiente de decisión de Erick.
+- Idea sin probar: usar DCCI solo donde el borde sea fuerte y de una sola dirección
+  (coherencia del tensor de estructura) y bicúbica en las texturas.
+
 ## Modo 100 % matemático: variación total + RL (2026-12-04, sin IA)
 
 `nucleo_cero/jpeg_tv.py` (`decodificar_jpeg(ruta)`), según IPOL 2026
